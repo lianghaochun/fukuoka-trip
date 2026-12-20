@@ -239,6 +239,8 @@ input[type=checkbox]:checked + .gh{text-decoration:line-through;color:var(--mute
   <div class="sheet-card" role="dialog" aria-modal="true" aria-label="備份與同步">
     <h3>備份與同步</h3>
     <p id="stat" class="hint">修改會自動儲存在這台裝置的瀏覽器。換裝置或清除瀏覽資料前，請先匯出完整備份。</p>
+    <button class="btn" data-a="update">檢查更新（抓取最新的行程與資訊）</button>
+    <p class="hint">從網址開啟時才能檢查更新；你的花費、航班、行李與私人備註不會被動到。</p>
     <div id="impbox" class="imp" hidden="">
       <p id="impmsg"></p>
       <button class="btn" data-a="imp-shared">只更新行程與資訊（建議）</button>
@@ -883,6 +885,7 @@ document.addEventListener('click',function(ev){
       snap=JSON.stringify(S);['carry','checked'].forEach(function(k){S.lug[k].items.forEach(function(x){x.done=false})});
       save();render('keep');toast('已全部取消勾選',true);break;
     case 'menu':openMenu();break;
+    case 'update':closeMenu();checkUpdate(true);break;
     case 'closemenu':closeMenu();break;
     case 'savecopy':saveCopy(d.k);break;
     case 'export':exportJson(d.k);break;
@@ -923,6 +926,35 @@ $('#file').addEventListener('change',function(e){
   };
   r.readAsText(f);e.target.value='';
 });
+/* ── 檢查更新：直接向網址抓最新的檔案，不依賴瀏覽器的重新整理 ── */
+var lastCheck=0,checking=false;
+function checkUpdate(manual){
+  if(checking)return;
+  if(!/^https?:$/.test(location.protocol)){if(manual)toast('這份是下載到裝置的檔案，沒有網址可以檢查更新。請改用網址開啟。',false,4500);return}
+  if(!manual&&(ui.edit||Date.now()-lastCheck<30000))return;
+  lastCheck=Date.now();checking=true;
+  fetch(location.href.split('#')[0].split('?')[0]+'?_='+Date.now(),{cache:'no-store'})
+    .then(function(r){if(!r.ok)throw new Error('http');return r.text()})
+    .then(function(t){
+      var m=t.match(/id="embedded">([\s\S]*?)<\/script>/);
+      var b=m&&m[1].trim()?JSON.parse(m[1]):null;
+      if(!okData(b))throw new Error('format');
+      if(b.v!==3)migrate(b);
+      delete b.kind;
+      var bv=b._sv||b._t||0;
+      if(bv>(S._applied||0)){
+        snap=JSON.stringify(S);ui.undoV=bv;
+        var o=mergeShared(S,b);o._applied=bv;S=o;
+        if(ui.day>=S.days.length)ui.day=Math.max(0,S.days.length-1);
+        save();render('keep');
+        toast('已更新行程與資訊，你的花費、航班、行李與私人備註都沒有動。',true,9000);
+      }else if(manual){toast('已經是最新版')}
+    })
+    .catch(function(){if(manual)toast('無法檢查更新，請確認網路後再試一次',false,4000)})
+    .then(function(){checking=false});
+}
+document.addEventListener('visibilitychange',function(){if(document.visibilityState==='visible')checkUpdate(false)});
+setTimeout(function(){checkUpdate(false)},1500);
 window.addEventListener('resize',setHH);
 render('top');
 if(boot.msg){snap=boot.snap;ui.undoV=boot.v;save();toast(boot.msg,true,9000)}
